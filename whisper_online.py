@@ -294,6 +294,15 @@ class OpenaiApiASR(ASRBase):
         
 
     def ts_words(self, segments):
+        if self.task == "translate":
+            # The translation endpoint returns segment timestamps only.
+            return [
+                (segment.start, segment.end, segment.text.strip())
+                for segment in segments.segments or []
+                if segment.text.strip()
+                and (not self.use_vad_opt or segment.no_speech_prob <= 0.8)
+            ]
+
         no_speech_segments = []
         if self.use_vad_opt:
             for segment in segments.segments:
@@ -313,6 +322,8 @@ class OpenaiApiASR(ASRBase):
 
 
     def segments_end_ts(self, res):
+        if self.task == "translate":
+            return [segment.end for segment in res.segments or []]
         return [s.end for s in res.words]
 
     def transcribe(self, audio_data, prompt=None, *args, **kwargs):
@@ -329,10 +340,11 @@ class OpenaiApiASR(ASRBase):
             "file": buffer,
             "response_format": self.response_format,
             "temperature": self.temperature,
-            "timestamp_granularities": ["word", "segment"]
         }
-        if self.task != "translate" and self.original_language:
-            params["language"] = self.original_language
+        if self.task != "translate":
+            params["timestamp_granularities"] = ["word", "segment"]
+            if self.original_language:
+                params["language"] = self.original_language
         if prompt:
             params["prompt"] = prompt
 
