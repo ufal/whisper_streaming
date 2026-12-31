@@ -95,6 +95,7 @@ class ServerProcessor:
         self.last_end = None
 
         self.is_first = True
+        self._pcm_remainder = bytearray()
 
     def receive_audio_chunk(self):
         # receive all audio that is available by this time
@@ -106,8 +107,14 @@ class ServerProcessor:
             raw_bytes = self.connection.non_blocking_receive_audio()
             if not raw_bytes:
                 break
-#            print("received audio:",len(raw_bytes), "bytes", raw_bytes[:10])
-            sf = soundfile.SoundFile(io.BytesIO(raw_bytes), channels=1,endian="LITTLE",samplerate=SAMPLING_RATE, subtype="PCM_16",format="RAW")
+            self._pcm_remainder.extend(raw_bytes)
+            even_len = len(self._pcm_remainder) - (len(self._pcm_remainder) % 2)
+            if even_len == 0:
+                continue
+            chunk_bytes = bytes(self._pcm_remainder[:even_len])
+            del self._pcm_remainder[:even_len]
+#            print("received audio:",len(chunk_bytes), "bytes", chunk_bytes[:10])
+            sf = soundfile.SoundFile(io.BytesIO(chunk_bytes), channels=1,endian="LITTLE",samplerate=SAMPLING_RATE, subtype="PCM_16",format="RAW")
             audio, _ = librosa.load(sf,sr=SAMPLING_RATE,dtype=np.float32)
             out.append(audio)
         if not out:
@@ -155,7 +162,7 @@ class ServerProcessor:
             if a is None:
                 break
             self.online_asr_proc.insert_audio_chunk(a)
-            o = online.process_iter()
+            o = self.online_asr_proc.process_iter()
             try:
                 self.send_result(o)
             except BrokenPipeError:
